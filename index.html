@@ -1,0 +1,583 @@
+<!-- נושא: אלגברה - משוואות לינאריות | רמה: חטיבת ביניים | מאפיינים: עם מגבלת זמן, 3 רמות קושי | תיאור אפליקציה: פצצת המשוואות – נטרול הפצצה ע"י פתרון משוואות -->
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>פצצת המשוואות – נטרול הפצצה</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        window.MathJax = { tex: { inlineMath:[['$','$']], displayMath:[['$$','$$']] }, startup: { typeset: false } };
+    </script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Heebo:wght@400;700;900&family=JetBrains+Mono:wght@400;700&display=swap');
+        :root { --neon: #00ff41; --danger: #ff2040; --warn: #ffbb00; --bg: #020a02; --panel: #071207; --panel2: #0d1f0d; }
+        * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
+        html, body { width: 100%; height: 100%; background: #000 !important; color: #d0ffd0; overflow: hidden; }
+        body { font-family:'Heebo',sans-serif; background: var(--bg) !important; position: fixed; }
+        #root { position: fixed; top: 0; left: 0; width: 100%; height: 100%; padding-top: 85px !important; overflow-y: auto; overflow-x: hidden; }
+        .mono { font-family:'JetBrains Mono',monospace; }
+        .ans-btn {
+            background: var(--panel2);
+            border: 2px solid rgba(255,255,255,0.1);
+            border-radius: 12px;
+            padding: 1rem .8rem;
+            min-height: 60px;
+            color: #b0ffb0;
+            transition: all .15s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            font-size: 1.3rem;
+            font-weight: 700;
+            font-family: 'Heebo', sans-serif;
+            cursor: pointer;
+        }
+        .ans-btn:active { transform: scale(0.97); }
+        .btn-neon { background: var(--neon); color: #020a02; border: none; border-radius: 12px; padding: 1.1rem; font-size: 1.2rem; font-weight: 900; box-shadow: 0 0 20px rgba(0,255,65,.3); width: 100%; cursor: pointer; font-family: 'Heebo', sans-serif; }
+        .report-card { background: #0a1a0a; border: 3px solid var(--neon); border-radius: 20px; padding: 1.5rem; text-align: right; }
+        .eq-display {
+            direction: ltr;
+            text-align: center;
+            font-size: 1.8rem;
+            padding: 1rem;
+            unicode-bidi: isolate;
+        }
+        /* ── TOAST ── */
+        #toast {
+            position: fixed; bottom: 40px; left: 50%;
+            transform: translateX(-50%) translateY(100px);
+            background: linear-gradient(135deg,#0d2e0d,#061406);
+            border: 2px solid var(--neon); border-radius: 14px;
+            padding: 12px 24px; z-index: 9999; text-align: center;
+            font-family: 'Heebo', sans-serif; font-size: 0.95rem; font-weight: 700;
+            color: var(--neon); box-shadow: 0 0 24px rgba(0,255,65,0.45);
+            opacity: 0; pointer-events: none; white-space: nowrap;
+            transition: transform .35s cubic-bezier(.175,.885,.32,1.275), opacity .35s;
+        }
+        #toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+        @media (max-width: 768px) {
+            #root { padding-top: 85px !important; }
+        }
+    </style>
+</head>
+<body>
+<div id="root"></div>
+<div id="toast"></div>
+<script>
+function showToast(msg, duration) {
+    duration = duration || 3500;
+    var t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(function(){ t.classList.remove('show'); }, duration);
+}
+</script>
+<script type="text/babel">
+const { useState, useEffect, useRef } = React;
+const WIRE_COLORS = { 1: '#3b82f6', 2: '#eab308', 3: '#ef4444' };
+const WIRE_NAMES  = { 1: 'כחול', 2: 'צהוב', 3: 'אדום' };
+
+const copyToClipboard = (text) => {
+    const el = document.createElement("textarea"); el.value = text;
+    document.body.appendChild(el); el.select();
+    document.execCommand('copy'); document.body.removeChild(el);
+};
+
+const randFrom = arr => arr[Math.floor(Math.random() * arr.length)];
+
+const uniqueOpts = (correct, distractors) => {
+    const seen = new Set([String(correct)]);
+    const result = [correct];
+    for (const d of distractors) {
+        const s = String(d);
+        if (!seen.has(s) && result.length < 4) { seen.add(s); result.push(s); }
+    }
+    // Pad with fallback values if needed
+    let delta = 1;
+    while (result.length < 4) {
+        const v = String(Number(correct) + delta);
+        if (!seen.has(v)) { seen.add(v); result.push(v); }
+        delta = delta > 0 ? -delta : -delta + 1;
+        if (Math.abs(delta) > 30) break;
+    }
+    return result.sort(() => Math.random() - 0.5);
+};
+
+// Format a signed number for display in LaTeX: +5 or -5
+const signedLatex = (n) => {
+    if (n > 0) return `+ ${n}`;
+    if (n < 0) return `- ${Math.abs(n)}`;
+    return '';
+};
+
+const makeQ = (wire) => {
+    let q = { wire };
+    let a, x, b, c, d, extra;
+    let tries = 0;
+
+    if (wire === 1) {
+        // Level 1: a(x + b) = c   (all positive, a > 0, b > 0, x > 0)
+        do {
+            a = randFrom([2, 3, 4, 5]);
+            b = randFrom([1, 2, 3, 4, 5, 6]);
+            x = randFrom([1, 2, 3, 4, 5, 6, 7, 8]);
+            c = a * (x + b);
+            tries++;
+        } while ((c > 56 || c < 6) && tries < 100);
+
+        const cOverA = c / a; // = x + b
+
+        q.latexEq = `${a}(x + ${b}) = ${c}`;
+        q.text = "מצאו את x:";
+        q.correct = String(x);
+
+        q.steps = [
+            { t: 'text', c: `מחלקים את שני האגפים ב‑${a}:` },
+            { t: 'math', c: `x + ${b} = \\frac{${c}}{${a}} = ${cOverA}` },
+            { t: 'text', c: `מעבירים ${b}+ לאגף השני (הופכים סימן):` },
+            { t: 'math', c: `x = ${cOverA} - ${b} = ${x}` }
+        ];
+
+        q.opts = uniqueOpts(String(x), [
+            String(x + 1), String(x - 1), String(x + 2),
+            String(cOverA), String(c - b), String(c)
+        ]);
+
+    } else if (wire === 2) {
+        // Level 2: a(x + b) = c  (b may be negative, x may be small/negative)
+        do {
+            a = randFrom([2, 3, 4, 5]);
+            b = randFrom([-6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6]);
+            x = randFrom([-3, -2, -1, 0, 1, 2, 3, 4, 5, 6]);
+            c = a * (x + b);
+            tries++;
+        } while ((Math.abs(c) > 60 || c === 0) && tries < 100);
+
+        const cOverA = c / a; // = x + b
+        const bSign = b >= 0 ? `+ ${b}` : `- ${Math.abs(b)}`;
+
+        q.latexEq = `${a}(x ${bSign}) = ${c}`;
+        q.text = "מצאו את x:";
+        q.correct = String(x);
+
+        const stepSubtract = b >= 0
+            ? `מעבירים ${b}+ לאגף השני:`
+            : `מעבירים ${b} לאגף השני (הופכים סימן):`;
+        const xCalc = b >= 0
+            ? `x = ${cOverA} - ${b} = ${x}`
+            : `x = ${cOverA} + ${Math.abs(b)} = ${x}`;
+
+        q.steps = [
+            { t: 'text', c: `מחלקים את שני האגפים ב‑${a}:` },
+            { t: 'math', c: `x ${bSign} = \\frac{${c}}{${a}} = ${cOverA}` },
+            { t: 'text', c: stepSubtract },
+            { t: 'math', c: xCalc }
+        ];
+
+        q.opts = uniqueOpts(String(x), [
+            String(x + 1), String(x - 1), String(x + 2),
+            String(cOverA), String(-x), String(c / a + b)
+        ]);
+
+    } else {
+        // Level 3: a(x + b) + extra = d   (multi-step, a may be negative)
+        do {
+            a     = randFrom([-4, -3, -2, 2, 3, 4, 5]);
+            b     = randFrom([-4, -3, -2, -1, 1, 2, 3, 4]);
+            extra = randFrom([-10, -8, -6, -4, -2, 2, 4, 6, 8, 10]);
+            x     = randFrom([-3, -2, -1, 1, 2, 3, 4, 5, 6]);
+            d     = a * (x + b) + extra;
+            tries++;
+        } while ((Math.abs(d) > 70 || d === 0 || (a * b + extra) === 0) && tries < 100);
+
+        const bSign     = b >= 0 ? `+ ${b}` : `- ${Math.abs(b)}`;
+        const extraSign = extra >= 0 ? `+ ${extra}` : `- ${Math.abs(extra)}`;
+        const aStr      = a < 0 ? `(${a})` : String(a);
+
+        // Expanded form: a*x + a*b + extra = d
+        const axCoeff   = a;                  // coefficient of x after expansion
+        const constPart = a * b + extra;      // constant on left side
+        const axVal     = d - constPart;      // a * x = d - constPart
+
+        // Build display strings for expanded form
+        const constPartSign = constPart >= 0 ? `+ ${constPart}` : `- ${Math.abs(constPart)}`;
+        const axCoeffStr    = axCoeff < 0 ? `(${axCoeff})` : String(axCoeff);
+
+        q.latexEq = `${aStr}(x ${bSign}) ${extraSign} = ${d}`;
+        q.text = "פתחו סוגריים ומצאו את x:";
+        q.correct = String(x);
+
+        q.steps = [
+            { t: 'text', c: 'פותחים את הסוגריים (חוק הפילוג):' },
+            { t: 'math', c: `${axCoeff}x ${signedLatex(a * b)} ${extraSign} = ${d}` },
+            { t: 'text', c: 'מאספים גורמים חופשיים באגף השמאלי:' },
+            { t: 'math', c: `${axCoeff}x ${constPartSign} = ${d}` },
+            { t: 'text', c: `מעבירים ${constPart >= 0 ? '+' + constPart : constPart} לאגף הימני:` },
+            { t: 'math', c: `${axCoeffStr}x = ${d} ${signedLatex(-constPart)} = ${axVal}` },
+            { t: 'text', c: `מחלקים ב‑${axCoeffStr}:` },
+            { t: 'math', c: `x = \\frac{${axVal}}{${axCoeffStr}} = ${x}` }
+        ];
+
+        q.opts = uniqueOpts(String(x), [
+            String(x + 1), String(x - 1), String(x + 2),
+            String(axVal), String(d / a), String(-x),
+            String(Math.round((d - extra) / a))
+        ]);
+    }
+
+    return q;
+};
+
+// ── Component: equation display box ──
+const EqBox = ({ latexEq, color }) => (
+    <div className="w-full flex justify-center items-center p-4 mb-3 rounded-2xl border-2"
+         style={{ borderColor: color + '55', backgroundColor: color + '11', minHeight: '90px' }}>
+        <div className="eq-display" dir="ltr"
+             dangerouslySetInnerHTML={{ __html: `$$${latexEq}$$` }} />
+    </div>
+);
+
+const App = () => {
+    const [screen, setScreen]   = useState('intro');
+    const [name, setName]       = useState('');
+    const [gender, setGender]   = useState('M');
+    const [wire, setWire]       = useState(1);
+    const [subQ, setSubQ]       = useState(0);          // 0..2 within wire
+    const [q, setQ]             = useState(null);
+    const [feedback, setFeedback] = useState(null);
+    const [timeLeft, setTimeLeft] = useState(60);
+    const [errors, setErrors]   = useState({ 1: 0, 2: 0, 3: 0 });
+    const [score, setScore]     = useState(0);
+    const [attempts, setAttempts] = useState(0);
+    const [startTime, setStartTime] = useState(null);
+
+    const T = (m, f) => gender === 'M' ? m : f;
+
+    const playSnip = () => {
+        try { new Audio('https://assets.mixkit.co/active_storage/sfx/2568/2568-preview.mp3').play(); } catch(e) {}
+    };
+
+    // Timer
+    useEffect(() => {
+        if (screen === 'play' && timeLeft > 0 && !feedback) {
+            const t = setInterval(() => setTimeLeft(p => p - 1), 1000);
+            return () => clearInterval(t);
+        } else if (timeLeft === 0 && screen === 'play') {
+            setScreen('exploded');
+        }
+    }, [screen, timeLeft, feedback]);
+
+    // Re-render MathJax whenever content changes
+    useEffect(() => {
+        if (q || feedback) {
+            setTimeout(() => window.MathJax?.typesetPromise?.(), 50);
+        }
+    }, [q, feedback]);
+
+    const loadQ = (w, s) => {
+        setQ(makeQ(w));
+        setFeedback(null);
+        setAttempts(0);
+        setTimeLeft(60);
+    };
+
+    const start = (e) => {
+        e.preventDefault();
+        setStartTime(Date.now());
+        setWire(1); setSubQ(0);
+        loadQ(1, 0);
+        setScreen('play');
+    };
+
+    const handleAns = (ans) => {
+        const isCorrect = ans === q.correct;
+        const newAttempts = attempts + 1;
+        setAttempts(newAttempts);
+
+        if (isCorrect) {
+            const pts = newAttempts === 1 ? 20 : newAttempts === 2 ? 10 : 5;
+            setScore(s => s + pts);
+            const emoji = newAttempts === 1 ? '👏' : '';
+            setFeedback({ type: 'success', msg: 'כל הכבוד, תשובה נכונה!', emoji });
+            setTimeout(() => {
+                if (subQ < 2) {
+                    const ns = subQ + 1;
+                    setSubQ(ns);
+                    loadQ(wire, ns);
+                } else {
+                    if (wire < 3) { playSnip(); setScreen('wire-cut'); }
+                    else setScreen('outro');
+                }
+            }, 1500);
+        } else {
+            setErrors(prev => ({ ...prev, [wire]: prev[wire] + 1 }));
+            if (newAttempts >= 3) {
+                setFeedback({ type: 'explain', q: q });
+            } else {
+                setFeedback({ type: 'error', msg: 'לא נכון, נסו שוב' });
+                setTimeout(() => setFeedback(null), 1500);
+            }
+        }
+    };
+
+    // ── INTRO ──
+    if (screen === 'intro') return (
+        <div className="flex items-center justify-center min-h-screen p-6">
+            <div className="bg-panel border-2 border-green-500/30 p-8 w-full max-w-md text-center rounded-3xl">
+                <div className="text-8xl mb-6">💣</div>
+                <h1 className="text-4xl font-black mb-2" style={{ color: '#00ff41' }}>פצצת המשוואות</h1>
+                <div className="bg-black/40 p-4 rounded-2xl mb-6 text-start space-y-3 border border-white/10 text-sm">
+                    <p className="text-green-400 font-bold text-base text-center">עליך לנטרל פצצה לפני שתתפוצץ.</p>
+                    <p className="text-center">לפצצה 3 כבלים:&nbsp;
+                        <span style={{ color:'#3b82f6', fontWeight:'bold' }}>כחול</span>,&nbsp;
+                        <span style={{ color:'#eab308', fontWeight:'bold' }}>צהוב</span>&nbsp;ו
+                        <span style={{ color:'#ef4444', fontWeight:'bold' }}>אדום</span>.
+                    </p>
+                    <p className="text-center">כדי לנטרל כל כבל עליך לפתור נכון 3 משוואות.</p>
+                    <div className="space-y-1 text-xs text-white/60 pt-1">
+                        <p><span style={{color:'#3b82f6'}}>●</span> כבל כחול – משוואות בסיסיות</p>
+                        <p><span style={{color:'#eab308'}}>●</span> כבל צהוב – משוואות עם שליליים</p>
+                        <p><span style={{color:'#ef4444'}}>●</span> כבל אדום – משוואות רב-שלביות</p>
+                    </div>
+                    <p className="text-green-400 font-black pt-2 italic text-base text-center">מעכשיו - הכל תלוי בך! 💣</p>
+                </div>
+                <form onSubmit={start} className="space-y-4">
+                    <input
+                        className="w-full bg-black/50 border border-green-500/30 p-4 rounded-xl text-white text-center"
+                        placeholder="שם התלמיד/ה" required value={name}
+                        onChange={e => setName(e.target.value)}
+                    />
+                    <div className="flex gap-2">
+                        {[['M','תלמיד'], ['F','תלמידה']].map(([v, l]) => (
+                            <button key={v} type="button" onClick={() => setGender(v)}
+                                className={`flex-1 p-3 rounded-xl border-2 font-bold ${gender === v ? 'border-green-400 bg-green-400/10 text-green-400' : 'border-white/10 text-white/40'}`}>
+                                {l}
+                            </button>
+                        ))}
+                    </div>
+                    <button type="submit" className="btn-neon">התחילו במשימה</button>
+                </form>
+            </div>
+        </div>
+    );
+
+    // ── WIRE-CUT TRANSITION ──
+    if (screen === 'wire-cut') return (
+        <div className="flex items-center justify-center min-h-screen bg-black p-6 text-center">
+            <div className="space-y-6">
+                <div className="text-8xl animate-bounce">✂️</div>
+                <h1 className="text-3xl font-black text-white">
+                    יופי!! ניתקת את הכבל ה{WIRE_NAMES[wire]}…
+                </h1>
+                <h2 className="text-xl text-green-400 animate-pulse">מתקדמים לכבל הבא‼</h2>
+                <button className="btn-neon mt-4" onClick={() => {
+                    const nw = wire + 1;
+                    setWire(nw); setSubQ(0);
+                    loadQ(nw, 0);
+                    setScreen('play');
+                }}>לשלב הבא</button>
+            </div>
+        </div>
+    );
+
+    // ── EXPLODED ──
+    if (screen === 'exploded') {
+        const totalTimeSecs = startTime ? Math.round((Date.now() - startTime) / 1000) : 0;
+        const totalErrors = errors[1] + errors[2] + errors[3];
+        const nowDate = new Date();
+        const dateStr = nowDate.toLocaleDateString('he-IL');
+        const timeStr = nowDate.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+        const report = `שם: ${name}\nתאריך: ${dateStr} ${timeStr}\nזמן כולל: ${totalTimeSecs} שניות\nכבל כחול: ${errors[1]} טעויות\nכבל צהוב: ${errors[2]} טעויות\nכבל אדום: ${errors[3]} טעויות`;
+        return (
+            <div className="flex items-center justify-center min-h-screen p-4 text-right" dir="rtl">
+                <div className="report-card w-full max-w-md">
+                    <div className="text-6xl mb-4 text-center">💥</div>
+                    <h1 className="text-3xl font-black text-white mb-6 text-center">הפצצה התפוצצה!</h1>
+                    <div className="space-y-3 mb-6 text-base bg-white/5 p-5 rounded-xl border border-white/10">
+                        <div className="flex justify-between"><span>שם:</span><span className="font-bold">{name}</span></div>
+                        <div className="flex justify-between"><span>תאריך ושעה:</span><span dir="ltr">{dateStr} {timeStr}</span></div>
+                        <div className="flex justify-between border-t border-white/10 pt-3 font-bold text-green-400"><span>זמן כולל:</span><span dir="ltr">{totalTimeSecs} שניות</span></div>
+                        <div className="border-t border-white/10 my-2"></div>
+                        <div className="flex justify-between text-blue-400"><span>כבל כחול:</span><span>{errors[1]} טעויות</span></div>
+                        <div className="flex justify-between text-yellow-400"><span>כבל צהוב:</span><span>{errors[2]} טעויות</span></div>
+                        <div className="flex justify-between text-red-400"><span>כבל אדום:</span><span>{errors[3]} טעויות</span></div>
+                    </div>
+                    <div className="flex flex-col gap-4">
+                        <button className="btn-neon" onClick={() => { copyToClipboard(report); showToast('הנתונים הועתקו ✓'); }}>
+                            📋 העתקת כל נתוני הסיכום
+                        </button>
+                        <button className="btn-neon" style={{ background: '#444', color: 'white' }} onClick={() => window.location.reload()}>
+                            התחלה מחדש
+                        </button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    // ── PLAY ──
+    if (screen === 'play') return (
+        <div className="p-4 max-w-md mx-auto flex flex-col" style={{ minHeight: '100%' }}>
+            {/* Header */}
+            <div className="flex justify-between items-center mb-3">
+                <div className="p-2 px-3 rounded-lg border-2 font-bold mono text-sm"
+                     style={{ borderColor: WIRE_COLORS[wire], color: WIRE_COLORS[wire] }}>
+                    שאלה {subQ + 1} / 3
+                </div>
+                <div className={`text-3xl font-black mono ${timeLeft < 15 ? 'text-red-500 animate-pulse' : 'text-green-400'}`}>
+                    {timeLeft}s
+                </div>
+                <div className="text-left font-bold text-blue-400 text-sm">שם: {name}</div>
+            </div>
+
+            {/* Wire indicator */}
+            <div className="flex gap-2 mb-3">
+                {[1, 2, 3].map(w => (
+                    <div key={w} className="flex-1 h-2 rounded-full transition-all"
+                         style={{ background: w <= wire ? WIRE_COLORS[w] : '#1a2a1a',
+                                  boxShadow: w === wire ? `0 0 8px ${WIRE_COLORS[w]}` : 'none' }}/>
+                ))}
+            </div>
+
+            {/* Main panel */}
+            <div className="flex-1 bg-panel border border-white/10 rounded-3xl p-4 flex flex-col relative overflow-hidden"
+                 style={{ borderColor: WIRE_COLORS[wire] + '44' }}>
+
+                {feedback ? (
+                    <div className="absolute inset-0 bg-black/97 z-50 p-5 flex flex-col items-center justify-center text-center overflow-y-auto rounded-3xl">
+                        {feedback.type === 'success' && (
+                            <div className="space-y-6">
+                                {feedback.emoji && <div className="text-[130px] animate-bounce leading-none">{feedback.emoji}</div>}
+                                <h2 className="text-2xl font-black text-green-400">{feedback.msg}</h2>
+                            </div>
+                        )}
+                        {feedback.type === 'error' && (
+                            <div className="space-y-6">
+                                <div className="text-7xl">⚠️</div>
+                                <h2 className="text-3xl font-black text-red-500">{feedback.msg}</h2>
+                            </div>
+                        )}
+                        {feedback.type === 'explain' && (
+                            <div className="w-full flex flex-col items-center overflow-y-auto">
+                                {/* Equation reminder */}
+                                <div className="w-full rounded-xl border-2 mb-3 p-2"
+                                     style={{ borderColor: WIRE_COLORS[wire] + '55', backgroundColor: WIRE_COLORS[wire] + '11' }}>
+                                    <div className="eq-display" dir="ltr"
+                                         dangerouslySetInnerHTML={{ __html: `$$${feedback.q.latexEq}$$` }} />
+                                </div>
+                                {/* Steps */}
+                                <div className="bg-white/5 border border-white/10 p-4 rounded-xl w-full text-center mb-4">
+                                    <p className="text-yellow-400 font-bold mb-3 text-sm underline">דרך הפתרון:</p>
+                                    <div className="text-white space-y-3">
+                                        {feedback.q.steps.map((s, i) => (
+                                            <div key={i}>
+                                                {s.t === 'math'
+                                                    ? <div dir="ltr" className="text-lg" dangerouslySetInnerHTML={{ __html: `$$${s.c}$$` }} />
+                                                    : <div className="text-sm font-bold text-yellow-300 text-right">{s.c}</div>
+                                                }
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                                <p className="text-sm text-green-400 mb-4">ענה נכון על שאלה דומה להמשך</p>
+                                <button className="btn-neon" onClick={() => loadQ(wire, subQ)}>
+                                    לשאלה הבאה (Enter)
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                ) : q && (
+                    <>
+                        <EqBox latexEq={q.latexEq} color={WIRE_COLORS[wire]} />
+                        <h3 className="text-center font-bold mb-4 text-lg" style={{ color: '#d0ffd0' }}>
+                            {q.text}
+                        </h3>
+                        <div className="grid grid-cols-2 gap-3 mt-auto">
+                            {q.opts.map((opt, i) => (
+                                <button key={i} className="ans-btn" onClick={() => handleAns(opt)}>
+                                    <span dir="ltr">{opt}</span>
+                                </button>
+                            ))}
+                        </div>
+                    </>
+                )}
+            </div>
+
+            {/* Score */}
+            <div className="text-center mt-3 text-sm font-bold" style={{ color: 'rgba(0,255,65,0.6)' }}>
+                ניקוד: {score} נק'
+            </div>
+        </div>
+    );
+
+    // ── OUTRO (success) ──
+    const totalTimeSecs = startTime ? Math.round((Date.now() - startTime) / 1000) : 0;
+    const totalErrors   = errors[1] + errors[2] + errors[3];
+    const isChampion    = totalErrors <= 1 && screen === 'outro';
+    const nowDate       = new Date();
+    const dateStr       = nowDate.toLocaleDateString('he-IL');
+    const timeStr       = nowDate.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+    const maxScore      = 9 * 20;
+
+    const report = [
+        `שם: ${name}`,
+        `תאריך ושעה: ${dateStr} ${timeStr}`,
+        `זמן כולל: ${totalTimeSecs} שניות`,
+        `ניקוד: ${score} מתוך ${maxScore}`,
+        `כבל כחול: ${errors[1]} טעויות`,
+        `כבל צהוב: ${errors[2]} טעויות`,
+        `כבל אדום: ${errors[3]} טעויות`,
+        isChampion ? `הישג: ${name} – ${T('אלוף','אלופה')}` : ''
+    ].filter(Boolean).join('\n');
+
+    return (
+        <div className="flex items-center justify-center min-h-screen p-4 text-right" dir="rtl">
+            <div className="report-card w-full max-w-md">
+                <div className="text-6xl mb-4 text-center">🏆</div>
+                <h1 className="text-3xl font-black text-white mb-2 text-center">כל הכבוד! הפצצה נוטרלה! 👏</h1>
+
+                {isChampion && (
+                    <div className="bg-yellow-400 text-black font-black p-4 rounded-xl mb-4 text-xl text-center animate-pulse">
+                        {name} – {T('אלוף','אלופה')}
+                    </div>
+                )}
+
+                <div className="space-y-3 mb-6 text-base bg-white/5 p-5 rounded-xl border border-white/10">
+                    <div className="flex justify-between"><span>שם:</span><span className="font-bold">{name}</span></div>
+                    <div className="flex justify-between"><span>תאריך ושעה:</span><span dir="ltr">{dateStr} {timeStr}</span></div>
+                    <div className="flex justify-between border-t border-white/10 pt-3 font-bold text-green-400">
+                        <span>זמן כולל:</span><span dir="ltr">{totalTimeSecs} שניות</span>
+                    </div>
+                    <div className="flex justify-between font-bold text-yellow-300">
+                        <span>ניקוד:</span><span dir="ltr">{score} מתוך {maxScore}</span>
+                    </div>
+                    <div className="border-t border-white/10 my-2"></div>
+                    <div className="flex justify-between text-blue-400"><span>כבל כחול:</span><span>{errors[1]} טעויות</span></div>
+                    <div className="flex justify-between text-yellow-400"><span>כבל צהוב:</span><span>{errors[2]} טעויות</span></div>
+                    <div className="flex justify-between text-red-400"><span>כבל אדום:</span><span>{errors[3]} טעויות</span></div>
+                </div>
+
+                <div className="flex flex-col gap-4">
+                    <button className="btn-neon" onClick={() => { copyToClipboard(report); showToast('הנתונים הועתקו ✓'); }}>
+                        📋 העתקת כל נתוני הסיכום
+                    </button>
+                    <button className="btn-neon" style={{ background: '#444', color: 'white' }} onClick={() => window.location.reload()}>
+                        התחלה מחדש
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
